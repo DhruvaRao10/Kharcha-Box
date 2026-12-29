@@ -6,7 +6,7 @@ import re
 from . import prompts, sarvam
 from .config import LANGUAGES
 from .judge import decide, emergency_from_text, leds_from_score
-from .money import categorise, merchant_key
+from .money import ESSENTIAL, categorise, merchant_key
 
 log = logging.getLogger(__name__)
 
@@ -30,12 +30,15 @@ def script_ok(line, lang):
         return False
     if lang == "en-IN":
         return not re.search(r"[\u0900-\u0aff]", line)
+    # sometimes a stray malayalam or tamil word gets in, । is fine anywhere
+    if re.search(f"(?![{NATIVE[lang]}\u0964])[\u0900-\u0dff]", line):
+        return False
     native = len(re.findall(f"[{NATIVE[lang]}]+", line))
     latin = len(re.findall(r"[A-Za-z]+", line))
     return native >= 0.4 * (native + latin)
 
 
-async def write_line(client, lang, gentle, user, allowed):
+async def write_line(client, lang, gentle, user, allowed, must=frozenset()):
     language_name, script_rule = prompts.LANGUAGE_RULES[lang]
     system = prompts.SYSTEM.format(
         persona=prompts.PERSONA[gentle], tone_rule=prompts.TONE[gentle],
@@ -47,17 +50,29 @@ async def write_line(client, lang, gentle, user, allowed):
         if lang == "en-IN" and not script_ok(line, lang):
             line = reply["english"].strip()  # it slips into hinglish a lot
         clean = line and len(line) <= 220 and "<" not in line
-        if clean and numbers_ok(line, allowed) and script_ok(line, lang):
+        if clean and must <= digits(line) and numbers_ok(line, allowed) and script_ok(line, lang):
             return line, reply["english"].strip()
         log.warning("line rejected: %s", line)
         user += "\nYour last try broke the language, script, length or number rules. Follow them strictly."
     raise sarvam.SarvamError("105b", None, "both lines broke the rules")
 
 
-def fallback(kind, lang, txn):
-    fill = {"amount": txn["amount_inr"], "merchant": txn["merchant"]}
+def untag(text):
+    return re.sub(r"[<>]", " ", text)  # so nobody can close the tag
+
+
+def fallback(kind, lang, txn, **more):
+    fill = {"amount": txn["amount_inr"], "merchant": txn["merchant"], **more}
     line = random.choice(prompts.FALLBACK[kind][lang])
     return line.format(**fill), prompts.FALLBACK_ENGLISH[kind].format(**fill)
+
+
+def top_category(odds):
+    # low bar here, better to skip a joke than roast a hospital
+    if odds.get("medicine", 0) >= 0.2:
+        return "medicine"
+    top = max(odds, key=odds.get)
+    return top if odds[top] >= 0.5 else "other"
 
 
 async def find_category(client, merchant):
@@ -71,11 +86,7 @@ async def find_category(client, merchant):
         if e.fatal:
             raise
         return "other", ["prism"]
-    # low bar here, better to skip a joke than roast a hospital
-    if odds.get("medicine", 0) >= 0.2:
-        return "medicine", []
-    top = max(odds, key=odds.get)
-    return (top if odds[top] >= 0.5 else "other"), []
+    return top_category(odds), []
 
 
 def pick_angle(merchant, amount, count, left):
@@ -133,62 +144,115 @@ async def hear(client, audio, mime, fixed):
     }
 
 
+async def extract_purchase(client, said, pending):
+    pending = pending or {}
+    known = ""
+    if pending.get("item"):
+        known = f"You just asked them the price of: {untag(pending['item'])}. A bare number is that price.\n"
+    elif pending.get("amount_inr"):
+        known = "You just asked them what they want to buy.\n"
+    user = prompts.EXTRACT_USER.format(known=known, said=untag(said))
+    found = await sarvam.chat(client, prompts.EXTRACT, user, prompts.PURCHASE_SCHEMA, temperature=0.1)
+    item = untag(found["item"] or "").strip()[:60].strip() or pending.get("item")
+    amount = found["amount_inr"]
+    if not isinstance(amount, int) or amount < 1:
+        amount = pending.get("amount_inr")
+    return item, amount
+
+
 async def judge_excuse(client, flow, txn, summary, english, fits):
+    purchase = {"item": txn["merchant"], "amount_inr": txn["amount_inr"]}
+    questions = prompts.QUESTIONS
+    if txn["category"]:
+        purchase["category"] = txn["category"]
+    else:
+        questions = questions | {"category": prompts.ITEM_CATEGORY}
     state = {
-        "purchase": {
-            "item": txn["merchant"],
-            "category": txn["category"],
-            "amount_inr": txn["amount_inr"],
-        },
+        "purchase": purchase,
         "facts": {
             "times_this_week": summary["merchant_count_7d"].get(merchant_key(txn["merchant"]), 0),
             "left_in_budget_inr": summary["left_in_budget"],
         },
         "what_the_person_said": english,
     }
+    category = txn["category"]
     try:
-        answers = await sarvam.prism(client, state, prompts.QUESTIONS)
+        answers = await sarvam.prism(client, state, questions)
         score = answers["strength"]["score"]
         leds = leds_from_score(score)
         emergency, essential = answers["emergency"]["noul"], answers["essential"]["noul"]
         excuse_type, degraded = answers["excuse_type"]["choice"], []
+        category = category or top_category(answers["category"]["probabilities"])
     except sarvam.SarvamError as e:
         if e.fatal:
             raise
         score = leds = excuse_type = None
         emergency, essential, degraded = emergency_from_text(english), 0, ["prism"]
-    verdict, gentle = decide(flow, leds, emergency, essential, txn["category"], fits)
+        category = category or categorise(txn["merchant"]) or "other"
+    verdict, gentle = decide(flow, leds, emergency, essential, category, fits)
     return {
         "score": score,
         "leds": 3 if gentle else leds,
         "excuse_type": excuse_type,
         "verdict": verdict,
         "gentle": gentle,
+        "category": category,
+        "needed": gentle or essential >= 0.5 or category in ESSENTIAL,
     }, degraded
 
 
-async def write_verdict(client, txn, judged, english, roast_line, lang, level):
-    gentle = judged["gentle"]
-    excuse = re.sub(r"[<>]", " ", english)  # so nobody can close the tag
+def budget_fact(left, fits):
+    if fits:
+        return f"₹{left} is left in the budget this month, so it fits."
+    if left > 0:
+        return f"Only ₹{left} is left in the budget this month, so it does not fit."
+    return f"The budget for this month is already over by ₹{-left}." if left else "The budget is fully used up."
+
+
+async def write_verdict(client, flow, txn, judged, english, context, lang, level):
+    gentle, amount, name = judged["gentle"], txn["amount_inr"], txn["merchant"]
+    kind = "needed" if flow == "B" and judged["needed"] else judged["verdict"]
+    closer = prompts.CLOSERS[kind]
+    if flow == "A":
+        what, comfort = f"paid ₹{amount} to {name}", "the money was well spent"
+    else:
+        what = f"has not paid yet and is asking you first about spending ₹{amount} on {name}"
+        comfort = "they should go ahead"
+    excuse = untag(english)
     user = (prompts.GENTLE_VERDICT if gentle else prompts.VERDICT).format(
-        amount=txn["amount_inr"],
-        merchant=txn["merchant"],
-        category=txn["category"].replace("_", " "),
+        what=what,
+        comfort=comfort,
+        context=context,
+        category=judged["category"].replace("_", " "),
         excuse_type=(judged["excuse_type"] or "not known").replace("_", " "),
-        roast_line=re.sub(r"[<>]", " ", roast_line) or "nothing",
         excuse=excuse,
-        verdict=prompts.VERDICTS[judged["verdict"]],
+        verdict=prompts.VERDICTS[kind],
         level=prompts.LEVELS[level],
-        closer=prompts.CLOSERS[judged["verdict"]][lang],
+        closer=closer[lang],
     )
-    allowed = {txn["amount_inr"]} | digits(txn["merchant"]) | digits(excuse) | digits(roast_line)
+    allowed = {amount} | digits(name) | digits(excuse) | (set() if gentle else digits(context))
     try:
         line, meaning = await write_line(client, lang, gentle, user, allowed)
     except sarvam.SarvamError as e:
         if e.fatal:
             raise
-        return *fallback("gentle_verdict" if gentle else judged["verdict"], lang, txn), ["105b"]
-    if gentle:
+        if gentle and flow == "A":
+            kind = "gentle_verdict"
+        return *fallback(kind, lang, txn), ["105b"]
+    if gentle and flow == "A":
         return line, meaning, []
-    closer = prompts.CLOSERS[judged["verdict"]]
     return f"{line} {closer[lang]}", f"{meaning} {closer['en-IN']}", []
+
+
+async def write_offer(client, item, amount, offer, saving, gentle, lang, level):
+    user = (prompts.GENTLE_OFFER if gentle else prompts.OFFER).format(
+        item=item, amount=amount, title=offer["title"], kind=offer["kind"], saving=saving, level=prompts.LEVELS[level]
+    )
+    allowed = {amount, saving} | digits(offer["title"]) | digits(item)
+    try:
+        return *await write_line(client, lang, gentle, user, allowed, must={saving}), []
+    except sarvam.SarvamError as e:
+        if e.fatal:
+            raise
+        txn = {"merchant": item, "amount_inr": amount}
+        return *fallback("offer", lang, txn, title=offer["title"], saving=saving), ["105b"]

@@ -1,0 +1,16 @@
+[
+  {"id": "food-wallet", "categories": ["food_delivery"], "kind": "cashback", "title": "₹50 cashback when you pay by wallet", "percent": null, "flat_inr": 50, "max_inr": null, "min_spend_inr": 250},
+  {"id": "food-20", "categories": ["food_delivery"], "kind": "discount", "title": "20% off with a restaurant coupon", "percent": 20, "flat_inr": null, "max_inr": 120, "min_spend_inr": 400},
+  {"id": "groc-wallet", "categories": ["groceries"], "kind": "cashback", "title": "5% cashback when you pay by wallet", "percent": 5, "flat_inr": null, "max_inr": 100, "min_spend_inr": 200},
+  {"id": "groc-bulk", "categories": ["groceries"], "kind": "discount", "title": "₹200 off on a big monthly order", "percent": null, "flat_inr": 200, "max_inr": null, "min_spend_inr": 1500},
+  {"id": "shop-10", "categories": ["shopping"], "kind": "discount", "title": "10% off with any credit card", "percent": 10, "flat_inr": null, "max_inr": 500, "min_spend_inr": 1500},
+  {"id": "shop-upi", "categories": ["shopping"], "kind": "cashback", "title": "5% cashback on UPI", "percent": 5, "flat_inr": null, "max_inr": 75, "min_spend_inr": 300},
+  {"id": "travel-cab", "categories": ["travel"], "kind": "discount", "title": "10% off when you pay in advance", "percent": 10, "flat_inr": null, "max_inr": 100, "min_spend_inr": 150},
+  {"id": "travel-early", "categories": ["travel"], "kind": "discount", "title": "₹400 off on a big booking", "percent": null, "flat_inr": 400, "max_inr": null, "min_spend_inr": 4000},
+  {"id": "fun-weekday", "categories": ["entertainment"], "kind": "discount", "title": "25% off when you pay by wallet", "percent": 25, "flat_inr": null, "max_inr": 150, "min_spend_inr": 300},
+  {"id": "subs-yearly", "categories": ["subscriptions"], "kind": "discount", "title": "15% off if you take the yearly plan", "percent": 15, "flat_inr": null, "max_inr": null, "min_spend_inr": 500},
+  {"id": "med-15", "categories": ["medicine"], "kind": "discount", "title": "15% off on a pharmacy order", "percent": 15, "flat_inr": null, "max_inr": 200, "min_spend_inr": 300},
+  {"id": "bills-auto", "categories": ["bills"], "kind": "cashback", "title": "₹30 cashback for setting up autopay", "percent": null, "flat_inr": 30, "max_inr": null, "min_spend_inr": 300},
+  {"id": "edu-student", "categories": ["education"], "kind": "discount", "title": "10% off with a student ID", "percent": 10, "flat_inr": null, "max_inr": 500, "min_spend_inr": 500},
+  {"id": "other-upi", "categories": ["other"], "kind": "cashback", "title": "2% cashback on UPI", "percent": 2, "flat_inr": null, "max_inr": 50, "min_spend_inr": 200}
+]
