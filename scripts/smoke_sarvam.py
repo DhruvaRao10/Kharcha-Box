@@ -9,50 +9,9 @@ import httpx
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from app import sarvam  # noqa: E402
 from app.config import LANGUAGES, SARVAM_API_KEY  # noqa: E402
+from app.prompts import LINE_SCHEMA, QUESTIONS  # noqa: E402
 
 OUT = Path(tempfile.gettempdir()) / "kharcha-smoke"
-
-LINE_SCHEMA = {
-    "type": "object",
-    "properties": {"line": {"type": "string"}, "english": {"type": "string"}},
-    "required": ["line", "english"],
-    "additionalProperties": False,
-}
-
-QUESTIONS = {
-    "strength": {
-        "type": "score",
-        "instructions": "How strong is the reason given in what_the_person_said for making this purchase?",
-        "criteria": [
-            "Weak: no real reason, off topic, or only wanting it",
-            "Partial: some reason, but the purchase could be skipped, delayed or done more cheaply",
-            "Strong: a specific and believable need that this purchase meets",
-        ],
-    },
-    "emergency": {
-        "type": "noul",
-        "instructions": "Is this about medicine, health care or an emergency, such as an illness, an accident, a death in the family, or someone in danger?",
-        "criteria": {"true": "Medical or an emergency", "false": "Anything else, including being broke, tired, sad or stressed"},
-    },
-    "essential": {
-        "type": "noul",
-        "instructions": "Is this something the person has to pay for, such as rent, bills, school fees or basic groceries?",
-        "criteria": {"true": "Has to be paid", "false": "Optional or a want"},
-    },
-    "excuse_type": {
-        "type": "choice",
-        "instructions": "Which kind of reason is this?",
-        "criteria": {
-            "real_need": "Something is needed, broken or required",
-            "sale": "It was on sale, or an offer was ending",
-            "treat": "A reward, or feeling they deserve it",
-            "social": "Friends, family, a party or pressure from others",
-            "convenience": "Too tired, lazy or busy to do the cheaper thing",
-            "impulse": "Just felt like it",
-            "no_reason": "No reason given, or off topic",
-        },
-    },
-}
 
 SAMPLES = {
     "hi-IN": "यार, मैं office से late आया था और घर पर खाना नहीं था, इसलिए Swiggy से order कर दिया।",
