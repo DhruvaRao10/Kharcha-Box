@@ -4,6 +4,7 @@ import base64
 import json
 import logging
 import random
+from collections import OrderedDict
 
 import httpx
 
@@ -15,6 +16,8 @@ BASE_URL = "https://api.sarvam.ai"
 TIMEOUT_S = 20
 RETRY_STATUSES = {429, 502, 503}
 RETRY_DELAYS_S = (0.5, 1.5)
+AUDIO_CACHE_MAX = 100
+audio_cache = OrderedDict()
 KEYTERMS = ["Swiggy", "Zomato", "Blinkit", "Zepto", "Myntra", "EMI"]
 
 
@@ -24,9 +27,12 @@ class SarvamError(Exception):
         self.product = product
         self.status = status  # None = timeout or bad reply
         self.detail = detail
+        self.fatal = status in (402, 403)  # no credits or bad key, no point carrying on
 
 
 async def _post(client, product, path, **kwargs):
+    if not SARVAM_API_KEY:
+        raise SarvamError(product, 403, "SARVAM_API_KEY is not set")
     headers = {"api-subscription-key": SARVAM_API_KEY}
     for attempt in range(len(RETRY_DELAYS_S) + 1):
         try:
@@ -99,11 +105,16 @@ async def transcribe(client, audio, mime, mode, language="unknown"):
 
 
 async def speak(client, text, language, pace=1.1):
+    speaker = LANGUAGES[language]["speaker"]
+    key = (text, language, speaker, pace)
+    if key in audio_cache:
+        audio_cache.move_to_end(key)
+        return audio_cache[key]
     data = await _post(client, "bulbul", "/text-to-speech", json={
         "text": text,
         "language_code": language,
         "model": "bulbul:v4-flash",
-        "speaker": LANGUAGES[language]["speaker"],
+        "speaker": speaker,
         "pace": pace,
         "temperature": 0.7,
         "enable_preprocessing": True,
@@ -111,6 +122,10 @@ async def speak(client, text, language, pace=1.1):
         "speech_sample_rate": 24000,
     })
     try:
-        return base64.b64decode(data["audios"][0])
+        audio = base64.b64decode(data["audios"][0])
     except (KeyError, IndexError, TypeError, ValueError) as e:
         raise SarvamError("bulbul", None, "no audio in the reply") from e
+    audio_cache[key] = audio
+    if len(audio_cache) > AUDIO_CACHE_MAX:
+        audio_cache.popitem(last=False)
+    return audio

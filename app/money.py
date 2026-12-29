@@ -10,7 +10,8 @@ ESSENTIAL = {"medicine", "rent", "bills", "education"}
 # first match wins so medicine is on top, instamart before swiggy etc
 RULES = [
     ("medicine", ["apollo", "pharmeasy", "1mg", "netmeds", "medplus", "pharmacy", "chemist",
-                  "medical", "medicine", "hospital", "clinic", "doctor", "ambulance"]),
+                  "medical", "medicine", "hospital", "clinic", "doctor", "ambulance",
+                  "nursing home", "dental", "dentist", "diagnostic", "pathology", "blood bank"]),
     ("groceries", ["instamart", "blinkit", "zepto", "bigbasket", "dmart", "jiomart", "kirana", "grocery"]),
     ("subscriptions", ["netflix", "spotify", "hotstar", "jiohotstar", "amazon prime", "prime video",
                        "youtube premium"]),

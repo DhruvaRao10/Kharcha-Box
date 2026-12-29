@@ -7,6 +7,13 @@ load_dotenv(Path(__file__).resolve().parent.parent / ".env")
 
 SARVAM_API_KEY = os.getenv("SARVAM_API_KEY", "").strip()
 
+PRESETS = [
+    {"merchant": "Swiggy", "amount_inr": 450},
+    {"merchant": "Myntra", "amount_inr": 2199},
+    {"merchant": "Blinkit", "amount_inr": 310},
+    {"merchant": "Apollo Pharmacy", "amount_inr": 640},
+]
+
 LANGUAGES = {
     "hi-IN": {"name": "Hindi", "speaker": "simran_enhi_customer"},
     "mr-IN": {"name": "Marathi", "speaker": "neha_mr_narration"},
