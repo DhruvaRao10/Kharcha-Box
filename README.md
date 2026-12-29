@@ -38,14 +38,14 @@ the AI never does the maths or picks the verdict. that is all plain python in `a
 
 - [x] all 4 sarvam APIs connected and checked in all 4 languages
 - [x] budget and verdict rules, with tests
-- [ ] the web page with the first roast
-- [ ] hold to talk and the excuse round
+- [x] a plain page where you tap a payment and it roasts you out loud
+- [x] hold to talk, give your excuse, get a score on 3 lights and a spoken verdict
 - [ ] ask before you buy
 - [ ] offers
 - [ ] live link
 - [ ] real LEDs on a Shrike Lite board
 
-so right now there is no app to click on, only the parts under it. you can run the checks below.
+so right now you can tap a payment, get roasted, argue back in any of the 4 languages and get a verdict. the lights are on the screen for now.
 
 ## run it
 
@@ -59,7 +59,13 @@ pip install -r requirements.txt
 cp .env.example .env             # then put your key in .env
 ```
 
-then
+start it and open http://localhost:8000 in Chrome or Edge. press start, tap a payment, then hold the button (or space) and speak. you can type too if you dont have a mic.
+
+```
+python -m uvicorn app.main:app
+```
+
+checks
 
 ```
 python -m pytest                 # the rules, no key needed
