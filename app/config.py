@@ -19,5 +19,6 @@ LANGUAGES = {
     "hi-IN": {"name": "Hindi", "speaker": "simran_enhi_customer"},
     "mr-IN": {"name": "Marathi", "speaker": "neha_mr_narration"},
     "gu-IN": {"name": "Gujarati", "speaker": "pooja_gu_conversational"},
+    "kn-IN": {"name": "Kannada", "speaker": "chaitra_kn_conversation"},
     "en-IN": {"name": "English", "speaker": "zarina_en_conversation"},
 }

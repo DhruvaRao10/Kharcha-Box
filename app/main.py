@@ -14,7 +14,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import ValidationError
 
 from . import brain, prompts, sarvam
-from .config import LANGUAGES, PRESETS, SARVAM_API_KEY
+from .config import LANGUAGES, PRESETS
 from .money import IST, NO_JOKES, budget_check, categorise, spending_summary
 from .offers import OFFERS, best_offer
 from .ratelimit import Limiter, client_ip
@@ -25,10 +25,12 @@ MAX_AUDIO = 2 * 1024 * 1024
 MAX_BODY = 3 * 1024 * 1024  # audio + ledger
 MAX_AMOUNT = 1_000_000
 
+transport = None  # cloudflare puts its own here
+
 
 @asynccontextmanager
 async def lifespan(app):
-    async with httpx.AsyncClient() as client:
+    async with httpx.AsyncClient(transport=transport) as client:
         app.state.client = client
         yield
 
@@ -43,7 +45,9 @@ async def guard(request, call_next):
         size = request.headers.get("content-length", "")
         if not size.isdigit() or int(size) > MAX_BODY:
             return JSONResponse({"error": "That is too big for the box"}, 413)
-        problem = limiter.check(client_ip(request))
+        ip = client_ip(request)
+        env = request.scope.get("env")  # only there on cloudflare
+        problem = await env.LIMITS.getByName("all").check(ip) if env else limiter.check(ip)
         if problem:
             return JSONResponse({"error": problem}, 429)
     response = await call_next(request)
@@ -78,7 +82,7 @@ async def say(client, line, lang):
 
 @app.get("/api/health")
 async def health():
-    return {"ok": True, "key_present": bool(SARVAM_API_KEY)}
+    return {"ok": True, "key_present": bool(sarvam.SARVAM_API_KEY)}
 
 
 @app.get("/api/config")
@@ -145,11 +149,11 @@ async def listen(client, ctx, audio, text):
     return heard, lang
 
 
-async def ask_again(client, status, lines, lang, **more):
-    voice, degraded = await say(client, lines[lang], lang)
+async def ask_again(client, status, lines, lang, degraded=(), **more):
+    voice, failed = await say(client, lines[lang], lang)
     return {
         "status": status, "lang": lang, "line": lines[lang], "english": lines["en-IN"],
-        "audio_b64": voice, "audio_mime": "audio/mpeg", "degraded": degraded, **more,
+        "audio_b64": voice, "audio_mime": "audio/mpeg", "degraded": [*degraded, *failed], **more,
     }
 
 
@@ -216,15 +220,19 @@ async def ask_first(
     if not heard["english"]:
         return await ask_again(client, "not_heard", prompts.NOT_HEARD, lang, pending=pending)
 
-    item, amount = await brain.extract_purchase(client, heard["english"], pending)
+    item, amount, serious = await brain.extract_purchase(client, heard["english"], pending)
     # keep what they said the first time, the reason is usually in there
     said = " ".join(filter(None, [pending and pending["reason"], heard["english"]]))[:1000]
     if amount and amount > MAX_AMOUNT:
         return JSONResponse({"error": "That is too big for this box, keep it under 10 lakh"}, 422)
     if not item or not amount:
         status, lines = ("need_amount", prompts.NEED_AMOUNT) if item else ("need_item", prompts.NEED_ITEM)
+        failed = []
+        if item and not serious:  # no gossip when someone is ill
+            line, english, failed = await brain.ask_price(client, item, lang, ctx.roast_level)
+            lines = {"en-IN": english, lang: line}
         return await ask_again(
-            client, status, lines, lang, heard=heard["own"],
+            client, status, lines, lang, failed, heard=heard["own"],
             pending={"item": item, "amount_inr": amount, "reason": said},
         )
 
@@ -261,4 +269,6 @@ async def offer(body: OfferIn, request: Request):
     }
 
 
-app.mount("/", StaticFiles(directory=Path(__file__).resolve().parent.parent / "static", html=True))
+STATIC = Path(__file__).resolve().parent.parent / "static"
+if STATIC.is_dir():  # cloudflare serves these itself
+    app.mount("/", StaticFiles(directory=STATIC, html=True))

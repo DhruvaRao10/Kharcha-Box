@@ -9,7 +9,6 @@ PER_MINUTE = 12
 
 
 class Limiter:
-    # lives in memory so it starts again from 0 if the server restarts
     def __init__(self, per_minute=PER_MINUTE, per_day=DAILY_TURN_CAP):
         self.per_minute, self.per_day = per_minute, per_day
         self.hits = defaultdict(deque)
@@ -34,5 +33,5 @@ class Limiter:
 
 
 def client_ip(request):
-    # render is behind cloudflare, x-forwarded-for can be faked
+    # cloudflare sets this one, x-forwarded-for can be faked
     return request.headers.get("cf-connecting-ip") or (request.client.host if request.client else "unknown")

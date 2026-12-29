@@ -14,7 +14,7 @@ log = logging.getLogger(__name__)
 ROMANISED = re.compile(
     r"\b(?:hai|hain|aur|ko|ka|ke|ki|pe|toh|tha|karke|liya|jaise|matlab|rupaye|mein|kya|bhai|nahi|nahin|kiya|diye|tera|tumhara|paisa|paise|aahe|che|chhe)\b", re.I
 )
-NATIVE = {"hi-IN": "\u0900-\u097f", "mr-IN": "\u0900-\u097f", "gu-IN": "\u0a80-\u0aff"}
+NATIVE = {"hi-IN": "\u0900-\u097f", "mr-IN": "\u0900-\u097f", "gu-IN": "\u0a80-\u0aff", "kn-IN": "\u0c80-\u0cff"}
 
 
 def digits(text):
@@ -29,7 +29,7 @@ def script_ok(line, lang):
     if ROMANISED.search(line):
         return False
     if lang == "en-IN":
-        return not re.search(r"[\u0900-\u0aff]", line)
+        return not re.search(r"[\u0900-\u0dff]", line)
     # sometimes a stray malayalam or tamil word gets in, । is fine anywhere
     if re.search(f"(?![{NATIVE[lang]}\u0964])[\u0900-\u0dff]", line):
         return False
@@ -38,18 +38,21 @@ def script_ok(line, lang):
     return native >= 0.4 * (native + latin)
 
 
-async def write_line(client, lang, gentle, user, allowed, must=frozenset()):
+async def write_line(client, lang, gentle, user, allowed, must=frozenset(), chatty=False):
     language_name, script_rule = prompts.LANGUAGE_RULES[lang]
     system = prompts.SYSTEM.format(
         persona=prompts.PERSONA[gentle], tone_rule=prompts.TONE[gentle],
         language_name=language_name, script_rule=script_rule,
+        length=prompts.CHATTY if chatty else prompts.SHORT,
     )
     for _ in range(2):
-        reply = await sarvam.chat(client, system, user, prompts.LINE_SCHEMA)
-        line = reply["line"].strip()
+        reply = await sarvam.chat(client, system, user, prompts.LINE_SCHEMA, temperature=0.9 if chatty else 0.8)
+        line = reply["line"].strip().strip('"')
         if lang == "en-IN" and not script_ok(line, lang):
             line = reply["english"].strip()  # it slips into hinglish a lot
-        clean = line and len(line) <= 220 and "<" not in line
+        clean = line and len(line) <= (340 if chatty else 220) and "<" not in line
+        if chatty and "?" not in line:
+            clean = False  # it has to get to the question
         if clean and must <= digits(line) and numbers_ok(line, allowed) and script_ok(line, lang):
             return line, reply["english"].strip()
         log.warning("line rejected: %s", line)
@@ -89,13 +92,20 @@ async def find_category(client, merchant):
     return top_category(odds), []
 
 
+def wander():
+    return prompts.WANDER.format(topic=random.choice(prompts.GOSSIP))
+
+
 def pick_angle(merchant, amount, count, left):
     # one fact only, it mixes them up if it gets all of them
     if left < 0:
         return f"Just paid ₹{amount} to {merchant}. This puts them ₹{-left} over budget for the month.", {amount, -left}
     if count > 1:
-        # no amount, or it says 4 times ₹450
-        return f"Just made payment number {count} to {merchant} in the last 7 days.", {count}
+        # spelled out, or it says 4 times ₹450
+        return (
+            f"Just paid ₹{amount} to {merchant}. This is their payment number {count} there in the last 7 days, "
+            "the earlier ones were different amounts."
+        ), {amount, count}
     return f"Just paid ₹{amount} to {merchant}. Only ₹{left} is left in the budget for the month.", {amount, left}
 
 
@@ -104,11 +114,12 @@ async def write_roast(client, txn, summary, lang, level, gentle):
     angle, numbers = pick_angle(txn["merchant"], txn["amount_inr"], count, summary["left_in_budget"])
     user = (prompts.GENTLE if gentle else prompts.ROAST).format(
         amount=txn["amount_inr"], merchant=txn["merchant"], category=txn["category"].replace("_", " "),
-        angle=angle, level=prompts.LEVELS[level],
+        angle=angle, level=prompts.LEVELS[level], wander=wander(),
     )
     allowed = ({txn["amount_inr"]} if gentle else numbers | {7}) | digits(txn["merchant"])
     try:
-        line, english = await write_line(client, lang, gentle, user, allowed)
+        must = set() if gentle else {txn["amount_inr"]}
+        line, english = await write_line(client, lang, gentle, user, allowed, must, chatty=not gentle)
         return line, english, []
     except sarvam.SarvamError as e:
         if e.fatal:
@@ -125,7 +136,11 @@ def pick_language(fixed, detected, probability, current):
 
 
 def typed_language(text):
-    return "gu-IN" if re.search(r"[\u0a80-\u0aff]", text) else None
+    # hindi and marathi share a script so those cant be told apart
+    for lang in ("gu-IN", "kn-IN"):
+        if re.search(f"[{NATIVE[lang]}]", text):
+            return lang
+    return None
 
 
 async def hear(client, audio, mime, fixed):
@@ -157,7 +172,17 @@ async def extract_purchase(client, said, pending):
     amount = found["amount_inr"]
     if not isinstance(amount, int) or amount < 1:
         amount = pending.get("amount_inr")
-    return item, amount
+    return item, amount, bool(found.get("serious")) or categorise(item or "") == "medicine" or emergency_from_text(said) >= 0.5
+
+
+async def ask_price(client, item, lang, level):
+    user = prompts.ASK_PRICE.format(item=item, level=prompts.LEVELS[level], wander=wander())
+    try:
+        return *await write_line(client, lang, False, user, digits(item), chatty=True), []
+    except sarvam.SarvamError as e:
+        if e.fatal:
+            raise
+        return prompts.NEED_AMOUNT[lang], prompts.NEED_AMOUNT["en-IN"], ["105b"]
 
 
 async def judge_excuse(client, flow, txn, summary, english, fits):
@@ -241,7 +266,9 @@ async def write_verdict(client, flow, txn, judged, english, context, lang, level
         return *fallback(kind, lang, txn), ["105b"]
     if gentle and flow == "A":
         return line, meaning, []
-    return f"{line} {closer[lang]}", f"{meaning} {closer['en-IN']}", []
+    # sometimes it says the ending itself
+    line, meaning = line.replace(closer[lang], "").strip(), meaning.replace(closer["en-IN"], "").strip()
+    return f"{line} {closer[lang]}".strip(), f"{meaning} {closer['en-IN']}".strip(), []
 
 
 async def write_offer(client, item, amount, offer, saving, gentle, lang, level):

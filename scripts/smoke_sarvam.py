@@ -17,6 +17,7 @@ SAMPLES = {
     "hi-IN": "यार, मैं office से late आया था और घर पर खाना नहीं था, इसलिए Swiggy से order कर दिया।",
     "mr-IN": "अरे, मला office मधून यायला उशीर झाला आणि घरी जेवण नव्हतं, म्हणून मी Swiggy वरून order केलं.",
     "gu-IN": "અરે, મને office થી આવતા મોડું થયું અને ઘરે જમવાનું નહોતું, એટલે મેં Swiggy થી order કર્યું.",
+    "kn-IN": "ಅಯ್ಯೋ, office ಇಂದ ಬರೋಕೆ late ಆಯ್ತು, ಮನೇಲಿ ಊಟ ಇರಲಿಲ್ಲ, ಅದಕ್ಕೆ Swiggy ಇಂದ order ಮಾಡಿದೆ.",
     "en-IN": "I got late at the office and there was no food at home, so I ordered from Swiggy.",
 }
 
